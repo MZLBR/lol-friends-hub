@@ -29,6 +29,9 @@ const ROLE_LABELS = {
 let players = [];
 let matches = [];
 let challenges = [];
+let challengeCompletions = [];
+let challengeQueue = 420; // 420 SoloQ | 450 ARAM | 1700 Arena
+let minigameQueue = 420;  // 420 SoloQ | 450 ARAM | 1700 Arena
 let rankHistory = [];
 let currentFilter = "all";
 let currentQueue = "all";
@@ -113,10 +116,11 @@ document.addEventListener("keydown", (e) => {
 
 // Chargement depuis Supabase
 async function loadData() {
-  const [pRes, mRes, cRes, rRes] = await Promise.all([
+  const [pRes, mRes, cRes, compRes, rRes] = await Promise.all([
     db.from("players").select("*").order("lp", { ascending: false }),
-    db.from("matches").select("*").order("played_at", { ascending: false }).limit(200),
-    db.from("challenges").select("*"),
+    db.from("matches").select("*").order("played_at", { ascending: false }).limit(500),
+    db.from("challenges").select("*").in("queue_id", [420, 450, 1700]),
+    db.from("challenge_completions").select("*"),
     db.from("rank_history").select("*").order("recorded_at", { ascending: true })
   ]);
 
@@ -134,6 +138,7 @@ async function loadData() {
   }));
 
   challenges = cRes.data || [];
+  challengeCompletions = compRes.data || [];
   rankHistory = rRes.data || [];
 
   const searchVal = document.getElementById("player-search").value.toLowerCase();
@@ -142,6 +147,7 @@ async function loadData() {
   renderMatches(searchVal);
   renderChallenges();
   loadRound();
+  loadHlRound();
   if (selectedPuuid) openProfile(selectedPuuid);
 }
 
@@ -607,42 +613,86 @@ document.getElementById("player-search").addEventListener("input", (e) => {
   renderMatches(val);
 });
 
-// Défis
+// === DÉFIS PAR MODE (SoloQ / ARAM / Arena) ===
 function renderChallenges() {
-  if (!challenges.length) {
-    document.getElementById("challenges-list").innerHTML = `<p class="muted">Aucun défi configuré pour cette semaine.</p>`;
+  const list = challenges.filter(c => c.queue_id === challengeQueue);
+  if (!list.length) {
+    document.getElementById("challenges-list").innerHTML = `<p class="muted">Aucun défi configuré pour ce mode.</p>`;
     return;
   }
-  document.getElementById("challenges-list").innerHTML = challenges.map(c => `
-    <div class="card challenge-card">
-      <div>
-        <div class="challenge-top">
-          <h3>${c.title}</h3>
-          <span class="pts-badge mono">+${c.reward_points} pts</span>
+
+  const playerMap = Object.fromEntries(players.map(p => [p.puuid, p.riot_name]));
+
+  document.getElementById("challenges-list").innerHTML = list.map(c => {
+    const doneBy = challengeCompletions
+      .filter(cc => cc.challenge_id === c.id)
+      .map(cc => playerMap[cc.puuid])
+      .filter(Boolean);
+
+    return `
+      <div class="card challenge-card">
+        <div>
+          <div class="challenge-top">
+            <h3>${c.title}</h3>
+            <span class="pts-badge mono">+${c.reward_points} pts</span>
+          </div>
+          <p class="muted" style="margin-top:0.35rem">${c.description}</p>
         </div>
-        <p class="muted" style="margin-top:0.35rem">${c.description}</p>
+        <div class="done-chips">
+          ${doneBy.length
+            ? doneBy.map(name => `<span class="done-chip">✓ ${name}</span>`).join("")
+            : `<span class="muted" style="font-size:0.75rem">Personne ne l'a encore validé cette semaine</span>`
+          }
+        </div>
       </div>
-    </div>
-  `).join("");
+    `;
+  }).join("");
 }
 
-// Mini-jeu "Qui a fait cette game ?"
+document.querySelectorAll(".ch-mode-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".ch-mode-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    challengeQueue = Number(btn.dataset.queue);
+    renderChallenges();
+  });
+});
+
+// === MINI-JEUX (Filtrés SoloQ / ARAM / Arena) ===
+function getMinigamePool() {
+  return matches.filter(m => m.queue_id === minigameQueue && m.duration_sec >= 240);
+}
+
+// Mini-jeu 1 : "Qui a fait cette game ?"
 function loadRound() {
-  if (!matches.length) return;
-  const game = matches[roundIndex % matches.length];
+  const pool = getMinigamePool();
+  const card = document.getElementById("minigame-card");
+  const choices = document.getElementById("minigame-choices");
   document.getElementById("minigame-feedback").textContent = "";
-  document.getElementById("minigame-card").innerHTML = `
+
+  if (!pool.length) {
+    card.innerHTML = `<span class="muted">Aucune game enregistrée en ${getQueueLabel(minigameQueue)} pour l'instant.</span>`;
+    choices.innerHTML = "";
+    return;
+  }
+
+  const game = pool[roundIndex % pool.length];
+  const extraStats = minigameQueue === 1700
+    ? `${game.damage_dealt.toLocaleString()} dmg`
+    : `${game.cs_per_min} CS/min · ${game.damage_dealt.toLocaleString()} dmg`;
+
+  card.innerHTML = `
     <div class="match-champ-info">
       <img class="champ-img-lg" src="${champImg(game.champion_name)}">
       <div>
         <div style="font-weight:700">${game.champion_name} <span class="queue-tag">${getQueueLabel(game.queue_id)}</span> <span class="muted">(${game.win ? "Victoire" : "Défaite"} · ${formatDuration(game.duration_sec)})</span></div>
-        <div class="mono" style="margin-top:0.2rem">${game.kills} / <span class="kda-deaths">${game.deaths}</span> / ${game.assists} · ${game.cs_per_min} CS/min · ${game.damage_dealt.toLocaleString()} dmg</div>
+        <div class="mono" style="margin-top:0.2rem">${game.kills} / <span class="kda-deaths">${game.deaths}</span> / ${game.assists} · ${extraStats}</div>
       </div>
     </div>
-    <div class="mono muted">👁️ ${game.vision_score} vision</div>
+    ${minigameQueue === 1700 ? "" : `<div class="mono muted">👁️ ${game.vision_score} vision</div>`}
   `;
 
-  document.getElementById("minigame-choices").innerHTML = players.map(p => `
+  choices.innerHTML = players.map(p => `
     <button class="choice-btn" onclick="checkAnswer('${p.riot_name}', '${game.playerName}')">${p.riot_name}</button>
   `).join("");
 }
@@ -664,6 +714,168 @@ window.checkAnswer = (chosen, answer) => {
 document.getElementById("next-round-btn").addEventListener("click", () => {
   roundIndex++;
   loadRound();
+});
+
+// Mini-jeu 2 : Higher / Lower
+const HL_METRICS = [
+  { key: "damage_dealt", label: "💥 Dégâts aux champions", unit: "dégâts", format: (v) => v.toLocaleString("fr-FR") },
+  { key: "cs_per_min", label: "🌾 Farm par minute", unit: "CS / min", format: (v) => v },
+  { key: "vision_score", label: "👁️ Score de vision", unit: "pts de vision", format: (v) => v },
+  { key: "kills", label: "⚔️ Nombre de kills", unit: "kills", format: (v) => v },
+  { key: "deaths", label: "💀 Nombre de morts", unit: "morts", format: (v) => v }
+];
+
+let hlMode = "random";
+let hlStreak = 0;
+let hlBest = Number(localStorage.getItem("lolhub_hl_best") || 0);
+let hlLeft = null;
+let hlRight = null;
+let hlMetric = HL_METRICS[0];
+let hlAnswered = false;
+
+function updateHlBadges() {
+  document.getElementById("hl-streak").textContent = `Série : ${hlStreak} 🔥`;
+  document.getElementById("hl-best").textContent = `Record : ${hlBest} 🏆`;
+}
+
+function pickRandomMatch(excludeMatchId = null) {
+  const pool = getMinigamePool().filter(m => m.match_id !== excludeMatchId);
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+}
+
+function renderHlCardHeader(m) {
+  const resColor = m.win ? "var(--win)" : "var(--loss)";
+  return `
+    <div class="match-champ-info">
+      <img class="champ-img-lg" src="${champImg(m.champion_name)}" alt="${m.champion_name}">
+      <div>
+        <div><strong>${m.playerName}</strong><span class="queue-tag">${getQueueLabel(m.queue_id)}</span></div>
+        <div class="muted">${m.champion_name} · <span style="color:${resColor};font-weight:700">${m.win ? "Victoire" : "Défaite"}</span></div>
+        <div class="muted" style="font-size:0.75rem">${formatDuration(m.duration_sec)} · ${formatDate(m.played_at)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function loadHlRound(keepRightAsLeft = false) {
+  const pool = getMinigamePool();
+  hlAnswered = false;
+  updateHlBadges();
+
+  if (pool.length < 2) {
+    document.getElementById("hl-question").textContent = "";
+    document.getElementById("hl-feedback").textContent = "";
+    document.getElementById("hl-next-btn").style.display = "none";
+    document.getElementById("hl-arena").innerHTML = `<div class="card muted" style="grid-column:1/-1">Il faut au moins 2 games en ${getQueueLabel(minigameQueue)} pour jouer.</div>`;
+    return;
+  }
+
+  // En Arena (1700) et ARAM (450), on exclut Vision (et CS/min en Arena)
+  const allowedMetrics = HL_METRICS.filter(m => {
+    if (minigameQueue === 1700 && (m.key === "cs_per_min" || m.key === "vision_score")) return false;
+    if (minigameQueue === 450 && m.key === "vision_score") return false;
+    return true;
+  });
+
+  hlMetric = hlMode === "random"
+    ? allowedMetrics[Math.floor(Math.random() * allowedMetrics.length)]
+    : allowedMetrics.find(m => m.key === hlMode) || allowedMetrics[0];
+
+  hlLeft = (keepRightAsLeft && hlMode !== "random" && hlRight && hlRight.queue_id === minigameQueue) ? hlRight : pickRandomMatch();
+  hlRight = pickRandomMatch(hlLeft.match_id);
+
+  document.getElementById("hl-question").textContent = `Stat comparée : ${hlMetric.label}`;
+  document.getElementById("hl-feedback").textContent = "";
+  document.getElementById("hl-next-btn").style.display = "none";
+
+  document.getElementById("hl-arena").innerHTML = `
+    <div class="hl-card">
+      ${renderHlCardHeader(hlLeft)}
+      <div class="hl-stat-box">
+        <div class="hl-stat-num mono">${hlMetric.format(hlLeft[hlMetric.key])}</div>
+        <div class="hl-stat-unit">${hlMetric.unit}</div>
+      </div>
+    </div>
+
+    <div class="hl-vs mono">VS</div>
+
+    <div class="hl-card" id="hl-right-card">
+      ${renderHlCardHeader(hlRight)}
+      <div class="hl-stat-box" id="hl-right-stat">
+        <div class="hl-actions">
+          <button class="hl-btn hl-btn-up" onclick="answerHl('higher')">▲ Plus haut</button>
+          <button class="hl-btn hl-btn-down" onclick="answerHl('lower')">▼ Plus bas</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+window.answerHl = (guess) => {
+  if (hlAnswered) return;
+  hlAnswered = true;
+
+  const valLeft = Number(hlLeft[hlMetric.key]);
+  const valRight = Number(hlRight[hlMetric.key]);
+  const isTie = valRight === valLeft;
+  const isCorrect = isTie || (guess === "higher" ? valRight > valLeft : valRight < valLeft);
+
+  const rightCard = document.getElementById("hl-right-card");
+  const fb = document.getElementById("hl-feedback");
+
+  document.getElementById("hl-right-stat").innerHTML = `
+    <div class="hl-stat-num mono" style="color:${isCorrect ? "var(--teal)" : "var(--loss)"}">${hlMetric.format(valRight)}</div>
+    <div class="hl-stat-unit">${hlMetric.unit}</div>
+  `;
+
+  if (isCorrect) {
+    hlStreak++;
+    if (hlStreak > hlBest) {
+      hlBest = hlStreak;
+      localStorage.setItem("lolhub_hl_best", String(hlBest));
+    }
+    rightCard.classList.add("hl-correct");
+    fb.textContent = isTie ? "✅ Égalité parfaite ! Point accordé." : "✅ Bien joué !";
+    fb.style.color = "var(--teal)";
+  } else {
+    hlStreak = 0;
+    rightCard.classList.add("hl-wrong");
+    fb.textContent = `❌ Raté ! C'était ${hlMetric.format(valRight)} ${hlMetric.unit}.`;
+    fb.style.color = "var(--loss)";
+  }
+
+  updateHlBadges();
+  const nextBtn = document.getElementById("hl-next-btn");
+  nextBtn.style.display = "inline-block";
+  nextBtn.dataset.chain = isCorrect ? "1" : "0";
+};
+
+document.getElementById("hl-next-btn").addEventListener("click", (e) => {
+  loadHlRound(e.currentTarget.dataset.chain === "1");
+});
+
+document.querySelectorAll(".hl-metric-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".hl-metric-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    hlMode = btn.dataset.metric;
+    hlStreak = 0;
+    loadHlRound(false);
+  });
+});
+
+document.querySelectorAll(".mg-mode-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".mg-mode-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    minigameQueue = Number(btn.dataset.queue);
+    roundIndex = 0;
+    streak = 0;
+    hlStreak = 0;
+    document.getElementById("streak-badge").textContent = `Série : 0 🔥`;
+    loadRound();
+    loadHlRound(false);
+  });
 });
 
 document.getElementById("sync-btn").addEventListener("click", loadData);

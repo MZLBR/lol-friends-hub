@@ -5,6 +5,21 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 const RIOT_KEY = process.env.RIOT_API_KEY;
 const headers = { 'X-Riot-Token': RIOT_KEY };
 
+const CHALLENGE_RULES = {
+  // SoloQ (420)
+  cs_8: (m) => m.cs_per_min >= 8.0,
+  zero_death_win: (m) => m.win && m.deaths === 0 && m.duration_sec >= 900,
+  vision_40: (m) => m.vision_score >= 40,
+  // ARAM (450)
+  dmg_45k: (m) => m.damage_dealt >= 45000,
+  kills_20: (m) => m.kills >= 20,
+  low_death_aram: (m) => m.win && m.deaths <= 3,
+  // Arena (1700)
+  arena_win: (m) => m.win,
+  dmg_50k: (m) => m.damage_dealt >= 50000,
+  kills_12: (m) => m.kills >= 12
+};
+
 function buildMatchRow(matchId, puuid, matchData) {
   const p = matchData.info.participants.find(part => part.puuid === puuid);
   if (!p || !matchData.info.gameDuration) return null;
@@ -52,6 +67,50 @@ function buildMatchRow(matchId, puuid, matchData) {
     duration_sec: matchData.info.gameDuration,
     played_at: new Date(matchData.info.gameEndTimestamp).toISOString()
   };
+}
+
+async function evaluateChallenges() {
+  const { data: challenges } = await supabase.from('challenges').select('*');
+  if (!challenges?.length) return;
+
+  // Games des 7 derniers jours dans les 3 modes autorisés uniquement
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: recentMatches } = await supabase
+    .from('matches')
+    .select('*')
+    .in('queue_id', [420, 450, 1700])
+    .gte('played_at', weekAgo);
+
+  if (!recentMatches?.length) return;
+
+  for (const ch of challenges) {
+    const check = CHALLENGE_RULES[ch.rule_key];
+    if (!check) continue;
+
+    const matchingGames = recentMatches.filter(m => m.queue_id === ch.queue_id && check(m));
+    for (const m of matchingGames) {
+      await supabase
+        .from('challenge_completions')
+        .upsert(
+          { challenge_id: ch.id, puuid: m.puuid, match_id: m.match_id },
+          { onConflict: 'challenge_id,puuid', ignoreDuplicates: true }
+        );
+    }
+  }
+
+  // Recalculer le total de points de chaque joueur
+  const { data: completions } = await supabase.from('challenge_completions').select('challenge_id, puuid');
+  const rewardById = Object.fromEntries(challenges.map(c => [c.id, c.reward_points]));
+  const pointsByPuuid = {};
+
+  (completions || []).forEach(c => {
+    pointsByPuuid[c.puuid] = (pointsByPuuid[c.puuid] || 0) + (rewardById[c.challenge_id] || 0);
+  });
+
+  const { data: players } = await supabase.from('players').select('puuid');
+  for (const p of (players || [])) {
+    await supabase.from('players').update({ points: pointsByPuuid[p.puuid] || 0 }).eq('puuid', p.puuid);
+  }
 }
 
 async function syncAll() {
@@ -116,6 +175,9 @@ async function syncAll() {
       if (!insertErr) addedMatches++;
     }
   }
+
+  // 4. Auto-valider les défis de la semaine et mettre à jour les points
+  await evaluateChallenges();
 
   return { playersCount: players.length, addedMatches };
 }

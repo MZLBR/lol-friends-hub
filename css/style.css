@@ -169,7 +169,7 @@ body {
   margin-bottom: 1.25rem;
   flex-wrap: wrap;
 }
-.queue-btn, .p-queue-btn {
+.queue-btn, .p-queue-btn, .ch-mode-btn, .mg-mode-btn {
   background: transparent;
   border: none;
   color: var(--muted);
@@ -180,8 +180,8 @@ body {
   cursor: pointer;
   transition: 0.15s;
 }
-.queue-btn:hover, .p-queue-btn:hover { color: var(--text); }
-.queue-btn.active, .p-queue-btn.active {
+.queue-btn:hover, .p-queue-btn:hover, .ch-mode-btn:hover, .mg-mode-btn:hover { color: var(--text); }
+.queue-btn.active, .p-queue-btn.active, .ch-mode-btn.active, .mg-mode-btn.active {
   background: var(--gold);
   color: #0b0d14;
   font-weight: 700;

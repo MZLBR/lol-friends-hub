@@ -84,6 +84,11 @@
         <h2>Défis de la semaine</h2>
         <span class="pill-info">Reset chaque lundi</span>
       </div>
+      <div class="queue-bar" id="challenge-mode-bar">
+        <button class="ch-mode-btn active" data-queue="420">⚔️ SoloQ</button>
+        <button class="ch-mode-btn" data-queue="450">❄️ ARAM</button>
+        <button class="ch-mode-btn" data-queue="1700">🏟️ Arena</button>
+      </div>
       <div class="challenges-grid" id="challenges-list"></div>
     </section>
 
@@ -93,6 +98,13 @@
         <h2>Mini-jeux solo</h2>
         <span class="pill-info" id="streak-badge">Série : 0 🔥</span>
       </div>
+      <div class="queue-bar" id="minigame-mode-bar">
+        <button class="mg-mode-btn active" data-queue="420">⚔️ SoloQ</button>
+        <button class="mg-mode-btn" data-queue="450">❄️ ARAM</button>
+        <button class="mg-mode-btn" data-queue="1700">🏟️ Arena</button>
+      </div>
+
+      <!-- Mini-jeu 1 : Qui a fait cette game ? -->
       <div class="card minigame-box">
         <div class="minigame-header">
           <div>
@@ -104,6 +116,37 @@
         <div id="minigame-card" class="mystery-strip"></div>
         <div id="minigame-choices" class="choices-row"></div>
         <p id="minigame-feedback" class="feedback"></p>
+      </div>
+
+      <!-- Mini-jeu 2 : Higher / Lower -->
+      <div class="card minigame-box" style="margin-top:1.5rem">
+        <div class="minigame-header">
+          <div>
+            <h3>📈 Higher / Lower — Stats du groupe</h3>
+            <p class="muted">La game de droite a-t-elle une stat plus haute ou plus basse que celle de gauche ?</p>
+          </div>
+          <div class="hl-header-right">
+            <span class="pill-info" id="hl-streak">Série : 0 🔥</span>
+            <span class="pill-info" id="hl-best" style="color:var(--gold)">Record : 0 🏆</span>
+          </div>
+        </div>
+
+        <div class="queue-bar" id="hl-metric-bar" style="margin-bottom:1rem">
+          <button class="hl-metric-btn active" data-metric="random">🎲 Aléatoire</button>
+          <button class="hl-metric-btn" data-metric="damage_dealt">💥 Dégâts</button>
+          <button class="hl-metric-btn" data-metric="cs_per_min">🌾 CS/min</button>
+          <button class="hl-metric-btn" data-metric="vision_score">👁️ Vision</button>
+          <button class="hl-metric-btn" data-metric="kills">⚔️ Kills</button>
+          <button class="hl-metric-btn" data-metric="deaths">💀 Morts</button>
+        </div>
+
+        <div class="hl-question" id="hl-question"></div>
+        <div class="hl-arena" id="hl-arena"></div>
+
+        <div class="hl-footer">
+          <p id="hl-feedback" class="feedback" style="margin-top:0"></p>
+          <button id="hl-next-btn" class="btn-gold" style="display:none">Manche suivante →</button>
+        </div>
       </div>
     </section>
 
