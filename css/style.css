@@ -375,3 +375,73 @@ body {
   color: var(--muted);
   margin-left: 0.35rem;
 }
+
+/* PROFIL JOUEUR (Style DPM) */
+.player-link {
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.player-link:hover { color: var(--gold); text-decoration: underline; }
+
+.profile-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  border-left: 3px solid var(--gold);
+}
+.profile-title { font-size: 1.5rem; font-weight: 800; }
+
+.p-queue-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 0.45rem 0.9rem;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+.p-queue-btn:hover { color: var(--text); }
+.p-queue-btn.active { background: var(--gold); color: #0b0d14; font-weight: 700; }
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.95rem 1.1rem;
+}
+.stat-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; font-weight: 600; }
+.stat-value { font-size: 1.35rem; font-weight: 800; margin-top: 0.25rem; }
+.stat-sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.15rem; }
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.chart-wrap { position: relative; height: 240px; }
+
+.champ-stats-list { display: flex; flex-direction: column; gap: 0.65rem; max-height: 240px; overflow-y: auto; }
+.champ-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.6rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+@media (max-width: 820px) {
+  .profile-grid { grid-template-columns: 1fr; }
+}

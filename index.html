@@ -34,14 +34,14 @@
   <main class="container">
     <!-- ONGLET 1 : CLASSEMENT & PROBUILDS FEED -->
     <section id="leaderboard" class="tab-content active">
-    <div class="queue-bar">
+      <div class="queue-bar">
         <button class="queue-btn active" data-queue="all">Toutes les files</button>
         <button class="queue-btn" data-queue="420">Solo / Duo</button>
         <button class="queue-btn" data-queue="440">Flex</button>
         <button class="queue-btn" data-queue="450">ARAM</button>
         <button class="queue-btn" data-queue="normal">Normal</button>
       </div>
-      
+
       <div class="bento-top">
         <div class="card spotlight spotlight-mvp" id="best-game-card"></div>
         <div class="card spotlight spotlight-shame" id="worst-game-card"></div>
@@ -106,8 +106,51 @@
         <p id="minigame-feedback" class="feedback"></p>
       </div>
     </section>
+
+    <!-- VUE PROFIL JOUEUR (Style DPM) -->
+    <section id="profile" class="tab-content">
+      <button id="back-to-hub" class="btn-outline" style="margin-bottom:1.25rem">← Retour au classement</button>
+
+      <div class="card profile-header" id="profile-header"></div>
+
+      <div class="queue-bar" id="profile-queue-bar" style="margin-top:1.25rem">
+        <button class="p-queue-btn active" data-queue="all">Toutes les files</button>
+        <button class="p-queue-btn" data-queue="420">Solo / Duo</button>
+        <button class="p-queue-btn" data-queue="440">Flex</button>
+        <button class="p-queue-btn" data-queue="450">ARAM</button>
+        <button class="p-queue-btn" data-queue="normal">Normal</button>
+      </div>
+
+      <div class="stats-grid" id="profile-stats"></div>
+
+      <div class="profile-grid">
+        <div class="card">
+          <div class="section-header" style="margin-top:0">
+            <h3>📈 Progression SoloQ (LP)</h3>
+            <span class="muted" id="chart-hint"></span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="lp-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-header" style="margin-top:0">
+            <h3>⚔️ Champions joués</h3>
+          </div>
+          <div id="profile-champs" class="champ-stats-list"></div>
+        </div>
+      </div>
+
+      <div class="section-header">
+        <h2>Historique des matchs</h2>
+        <span class="pill-info" id="profile-match-count">0 games</span>
+      </div>
+      <div class="match-feed" id="profile-match-feed"></div>
+    </section>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase.js"></script>
   <script src="js/app.js"></script>

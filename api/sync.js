@@ -26,10 +26,27 @@ async function syncAll() {
           lp: soloQ.leaguePoints,
           updated_at: new Date().toISOString()
         }).eq('puuid', player.puuid);
-      }
-    }
 
-    // 2. Récupérer les 5 derniers IDs de matchs (Match-V5)
+        const { data: lastSnap } = await supabase
+          .from('rank_history')
+          .select('tier, rank, lp')
+          .eq('puuid', player.puuid)
+          .order('recorded_at', { ascending: false })
+          .limit(1);
+
+        const prev = lastSnap?.[0];
+        if (!prev || prev.tier !== soloQ.tier || prev.rank !== soloQ.rank || prev.lp !== soloQ.leaguePoints) {
+          await supabase.from('rank_history').insert({
+            puuid: player.puuid,
+            tier: soloQ.tier,
+            rank: soloQ.rank,
+            lp: soloQ.leaguePoints
+          });
+        }
+      }
+    } // <-- C'est cette accolade qui manquait
+
+    // 2. Récupérer les 15 derniers IDs de matchs (Match-V5)
     const idsRes = await fetch(`https://europe.api.riotgames.com/lol/match/v5/matches/by-puuid/${player.puuid}/ids?start=0&count=15`, { headers });
     if (!idsRes.ok) continue;
     const matchIds = await idsRes.json();
