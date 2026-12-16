@@ -1,5 +1,30 @@
 const DDRAGON = "https://ddragon.leagueoflegends.com/cdn/14.24.1";
 const champImg = (name) => `${DDRAGON}/img/champion/${name}.png`;
+const itemImg = (id) => `${DDRAGON}/img/item/${id}.png`;
+
+const SPELL_FILES = {
+  1: "SummonerBoost",
+  3: "SummonerExhaust",
+  4: "SummonerFlash",
+  6: "SummonerHaste",
+  7: "SummonerHeal",
+  11: "SummonerSmite",
+  12: "SummonerTeleport",
+  13: "SummonerMana",
+  14: "SummonerDot",
+  21: "SummonerBarrier",
+  32: "SummonerSnowball",
+  39: "SummonerSnowball"
+};
+const spellImg = (id) => SPELL_FILES[id] ? `${DDRAGON}/img/spell/${SPELL_FILES[id]}.png` : "";
+
+const ROLE_LABELS = {
+  TOP: "TOP",
+  JUNGLE: "JGL",
+  MIDDLE: "MID",
+  BOTTOM: "ADC",
+  UTILITY: "SUP"
+};
 
 let players = [];
 let matches = [];
@@ -9,6 +34,8 @@ let currentFilter = "all";
 let currentQueue = "all";
 let selectedPuuid = null;
 let profileQueue = "all";
+let profileMatches = [];
+let profileVisibleCount = 20;
 let lpChartInstance = null;
 let roundIndex = 0;
 let streak = 0;
@@ -29,6 +56,24 @@ const RANK_ORDER = { IV: 0, III: 1, II: 2, I: 3 };
 const getQueueLabel = (id) => QUEUE_LABELS[id] || "Autre";
 const formatDuration = (sec) => `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s`;
 const formatDate = (iso) => new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+function renderItemsHtml(items = []) {
+  const slots = Array.isArray(items) && items.length === 7 ? items : [0, 0, 0, 0, 0, 0, 0];
+  return slots.map((id, idx) => {
+    const isWard = idx === 6 ? " item-ward" : "";
+    return id && id > 0
+      ? `<img class="item-icon${isWard}" src="${itemImg(id)}" alt="Item ${id}" loading="lazy">`
+      : `<div class="item-empty${isWard}"></div>`;
+  }).join("");
+}
+
+function renderSpellsHtml(spells = [], cls = "spell-icon") {
+  if (!Array.isArray(spells) || !spells.length) return "";
+  return spells.map(id => {
+    const src = spellImg(id);
+    return src ? `<img class="${cls}" src="${src}" alt="Sort" loading="lazy">` : "";
+  }).join("");
+}
 
 function rankToScore(tier, rank, lp) {
   const tIdx = TIER_ORDER.indexOf((tier || "").toUpperCase());
@@ -97,36 +142,126 @@ async function loadData() {
   renderMatches(searchVal);
   renderChallenges();
   loadRound();
-  if (selectedPuuid) renderProfile();
+  if (selectedPuuid) openProfile(selectedPuuid);
 }
 
-// Helper rendu d'une ligne de match
+// Rendu d'une équipe dans le récap 5v5
+function renderRecapTeam(teamList, durationMin, maxDmg, trackedPuuid, teamLabel) {
+  if (!teamList.length) return "";
+  const isWin = teamList[0].win;
+  const totalK = teamList.reduce((s, p) => s + p.kills, 0);
+  const totalD = teamList.reduce((s, p) => s + p.deaths, 0);
+  const totalA = teamList.reduce((s, p) => s + p.assists, 0);
+  const totalGold = (teamList.reduce((s, p) => s + p.gold, 0) / 1000).toFixed(1);
+
+  return `
+    <div>
+      <div class="recap-team-header ${isWin ? "win" : "loss"}">
+        <span>${isWin ? "VICTOIRE" : "DÉFAITE"} · ${teamLabel}</span>
+        <span class="mono">${totalK} / ${totalD} / ${totalA} · ${totalGold}k gold</span>
+      </div>
+      <table class="recap-table">
+        <thead>
+          <tr>
+            <th>Champion / Joueur</th>
+            <th>KDA</th>
+            <th>Dégâts</th>
+            <th>CS / Vision</th>
+            <th>Stuff</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${teamList.map(p => {
+            const kda = p.deaths === 0 ? "Perfect" : ((p.kills + p.assists) / p.deaths).toFixed(2);
+            const csMin = (p.cs / Math.max(1, durationMin)).toFixed(1);
+            const dmgPct = Math.round((p.dmg / Math.max(1, maxDmg)) * 100);
+            const roleTag = ROLE_LABELS[p.role] ? `<span class="role-badge">${ROLE_LABELS[p.role]}</span>` : "";
+
+            return `
+              <tr class="${p.puuid === trackedPuuid ? "is-me" : ""}">
+                <td>
+                  <div class="recap-champ-cell">
+                    <div class="recap-champ-wrap">
+                      <img class="recap-champ-img" src="${champImg(p.champion)}" alt="${p.champion}" loading="lazy">
+                      <span class="recap-lvl mono">${p.level || ""}</span>
+                    </div>
+                    <div class="recap-spells">${renderSpellsHtml(p.spells, "")}</div>
+                    <div>
+                      <strong>${p.name}</strong>${roleTag}
+                      <div class="muted" style="font-size:0.7rem">${p.champion}</div>
+                    </div>
+                  </div>
+                </td>
+                <td class="mono">
+                  <div>${p.kills} / <span class="kda-deaths">${p.deaths}</span> / ${p.assists}</div>
+                  <div class="muted" style="font-size:0.72rem">${kda} KDA</div>
+                </td>
+                <td class="mono">
+                  <div class="dmg-bar-wrap">
+                    <div>${p.dmg.toLocaleString()}</div>
+                    <div class="dmg-bar-track"><div class="dmg-bar-fill" style="width:${dmgPct}%"></div></div>
+                  </div>
+                </td>
+                <td class="mono">
+                  <div>${p.cs} <span class="muted">(${csMin}/m)</span></div>
+                  <div class="muted" style="font-size:0.72rem">👁️ ${p.vision} · ${(p.gold / 1000).toFixed(1)}k</div>
+                </td>
+                <td><div class="recap-items">${renderItemsHtml(p.items)}</div></td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+// Helper rendu d'une ligne de match + récap 5v5 déroulant
 function renderMatchRow(m) {
   const ratio = m.deaths === 0 ? "Perfect" : ((m.kills + m.assists) / m.deaths).toFixed(2);
   const kdaClass = ratio === "Perfect" || ratio >= 5 ? "kda-god" : ratio >= 3 ? "kda-good" : "muted";
+  const roleTag = ROLE_LABELS[m.role] ? `<span class="role-badge">${ROLE_LABELS[m.role]}</span>` : "";
+
+  const recapList = Array.isArray(m.recap) ? m.recap : [];
+  let recapHtml = `<div class="muted" style="font-size:0.82rem">Récap 5v5 non disponible pour cette ancienne game (lance <code>node api/sync.js</code> ou <code>node api/backfill.js</code>).</div>`;
+
+  if (recapList.length) {
+    const durationMin = m.duration_sec / 60;
+    const maxDmg = Math.max(...recapList.map(p => p.dmg || 0), 1);
+    const blueTeam = recapList.filter(p => p.teamId === 100);
+    const redTeam = recapList.filter(p => p.teamId === 200);
+    recapHtml =
+      renderRecapTeam(blueTeam, durationMin, maxDmg, m.puuid, "Équipe Bleue") +
+      renderRecapTeam(redTeam, durationMin, maxDmg, m.puuid, "Équipe Rouge");
+  }
 
   return `
-    <div class="match-row ${m.win ? "win" : "loss"}">
-      <div>
-        <div class="match-result">${m.win ? "VICTOIRE" : "DÉFAITE"}</div>
-        <div class="muted" style="font-size:0.75rem">${formatDate(m.played_at)}</div>
-      </div>
-      <div class="match-champ-info">
-        <img class="champ-img-md" src="${champImg(m.champion_name)}" alt="${m.champion_name}">
+    <div class="match-wrapper">
+      <div class="match-row ${m.win ? "win" : "loss"}" onclick="this.parentElement.classList.toggle('open')">
         <div>
-          <strong class="player-link" onclick="openProfile('${m.puuid}')">${m.playerName}</strong><span class="queue-tag">${getQueueLabel(m.queue_id)}</span>
-          <div class="muted">${m.champion_name} · ${formatDuration(m.duration_sec)}</div>
+          <div class="match-result">${m.win ? "VICTOIRE" : "DÉFAITE"}</div>
+          <div class="muted" style="font-size:0.75rem">${formatDate(m.played_at)}</div>
         </div>
+        <div class="match-champ-info">
+          <img class="champ-img-md" src="${champImg(m.champion_name)}" alt="${m.champion_name}">
+          <div class="spells-col">${renderSpellsHtml(m.spells)}</div>
+          <div>
+            <strong class="player-link" onclick="event.stopPropagation(); openProfile('${m.puuid}')">${m.playerName}</strong><span class="queue-tag">${getQueueLabel(m.queue_id)}</span>${roleTag}
+            <div class="muted">${m.champion_name} · ${formatDuration(m.duration_sec)}</div>
+          </div>
+        </div>
+        <div>
+          <div class="kda-main mono">${m.kills} / <span class="kda-deaths">${m.deaths}</span> / ${m.assists}</div>
+          <div class="kda-ratio mono ${kdaClass}">${ratio} KDA</div>
+        </div>
+        <div class="mono" style="font-size:0.85rem">
+          <div>${m.cs_per_min} CS/min</div>
+          <div class="muted">${m.damage_dealt.toLocaleString()} dmg</div>
+        </div>
+        <div class="items-row">${renderItemsHtml(m.items)}</div>
+        <div class="match-chevron">▼</div>
       </div>
-      <div>
-        <div class="kda-main mono">${m.kills} / <span class="kda-deaths">${m.deaths}</span> / ${m.assists}</div>
-        <div class="kda-ratio mono ${kdaClass}">${ratio} KDA</div>
-      </div>
-      <div class="mono" style="font-size:0.85rem">
-        <div>${m.cs_per_min} CS/min</div>
-        <div class="muted">${m.damage_dealt.toLocaleString()} dmg</div>
-      </div>
-      <div class="mono muted" style="font-size:0.8rem">👁️ ${m.vision_score} vision</div>
+      <div class="match-recap">${recapHtml}</div>
     </div>
   `;
 }
@@ -226,21 +361,40 @@ function renderMatches(filterText = "") {
 }
 
 // === VUE PROFIL JOUEUR ===
-window.openProfile = (puuid) => {
+window.openProfile = async (puuid) => {
   selectedPuuid = puuid;
   profileQueue = "all";
+  profileVisibleCount = 20;
   document.querySelectorAll(".p-queue-btn").forEach(b => b.classList.toggle("active", b.dataset.queue === "all"));
   document.querySelectorAll(".tab-btn, .tab-content").forEach(el => el.classList.remove("active"));
   document.getElementById("profile").classList.add("active");
-  renderProfile();
   window.scrollTo({ top: 0, behavior: "smooth" });
+
+  const player = players.find(p => p.puuid === puuid);
+  document.getElementById("profile-match-feed").innerHTML = `<div class="card muted">Chargement de l'historique complet...</div>`;
+
+  const { data, error } = await db
+    .from("matches")
+    .select("*")
+    .eq("puuid", puuid)
+    .order("played_at", { ascending: false })
+    .limit(1000);
+
+  if (!error) {
+    profileMatches = (data || []).map(m => ({
+      ...m,
+      playerName: player?.riot_name || "Inconnu"
+    }));
+  }
+
+  renderProfile();
 };
 
 function renderProfile() {
   const player = players.find(p => p.puuid === selectedPuuid);
   if (!player) return;
 
-  const allPlayerMatches = matches.filter(m => m.puuid === selectedPuuid);
+  const allPlayerMatches = profileMatches;
   const qMatches = filterByQueue(allPlayerMatches, profileQueue);
 
   // Header
@@ -332,12 +486,23 @@ function renderProfile() {
   // Graphique de progression SoloQ
   renderLpChart(player);
 
-  // Historique du joueur
+  // Historique du joueur paginé (20 par 20)
   document.getElementById("profile-match-count").textContent = `${count} game${count > 1 ? "s" : ""}`;
+  const visibleMatches = qMatches.slice(0, profileVisibleCount);
+  const remaining = count - visibleMatches.length;
+
   document.getElementById("profile-match-feed").innerHTML = count
-    ? qMatches.map(renderMatchRow).join("")
+    ? visibleMatches.map(renderMatchRow).join("") +
+      (remaining > 0
+        ? `<button class="btn-outline" style="width:100%;margin-top:0.5rem;padding:0.75rem" onclick="loadMoreProfileMatches()">Charger plus (${remaining} restantes)</button>`
+        : "")
     : `<div class="card muted">Aucune partie enregistrée dans cette file.</div>`;
 }
+
+window.loadMoreProfileMatches = () => {
+  profileVisibleCount += 20;
+  renderProfile();
+};
 
 function renderLpChart(player) {
   const snaps = rankHistory.filter(r => r.puuid === player.puuid);
@@ -346,7 +511,6 @@ function renderLpChart(player) {
 
   if (lpChartInstance) lpChartInstance.destroy();
 
-  // Si un seul point ou aucun, on utilise quand même le rang actuel comme point de départ
   const points = snaps.length
     ? snaps
     : [{ tier: player.tier, rank: player.rank, lp: player.lp, recorded_at: player.updated_at || new Date().toISOString() }];
@@ -432,6 +596,7 @@ document.querySelectorAll(".p-queue-btn").forEach(btn => {
     document.querySelectorAll(".p-queue-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     profileQueue = btn.dataset.queue;
+    profileVisibleCount = 20;
     renderProfile();
   });
 });

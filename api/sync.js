@@ -5,6 +5,55 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 const RIOT_KEY = process.env.RIOT_API_KEY;
 const headers = { 'X-Riot-Token': RIOT_KEY };
 
+function buildMatchRow(matchId, puuid, matchData) {
+  const p = matchData.info.participants.find(part => part.puuid === puuid);
+  if (!p || !matchData.info.gameDuration) return null;
+
+  const durationMin = matchData.info.gameDuration / 60;
+  const totalCs = p.totalMinionsKilled + p.neutralMinionsKilled;
+
+  // Récap allégé des 10 joueurs (~2 Ko)
+  const recap = matchData.info.participants.map(part => ({
+    puuid: part.puuid,
+    teamId: part.teamId, // 100 = Bleue, 200 = Rouge
+    win: part.win,
+    name: part.riotIdGameName || part.summonerName || 'Inconnu',
+    tag: part.riotIdTagline || '',
+    champion: part.championName,
+    level: part.champLevel,
+    role: part.teamPosition || '',
+    kills: part.kills,
+    deaths: part.deaths,
+    assists: part.assists,
+    cs: part.totalMinionsKilled + part.neutralMinionsKilled,
+    dmg: part.totalDamageDealtToChampions,
+    gold: part.goldEarned,
+    vision: part.visionScore,
+    spells: [part.summoner1Id, part.summoner2Id],
+    items: [part.item0, part.item1, part.item2, part.item3, part.item4, part.item5, part.item6]
+  }));
+
+  return {
+    match_id: matchId,
+    puuid,
+    queue_id: matchData.info.queueId,
+    champion_name: p.championName,
+    role: p.teamPosition || '',
+    items: [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5, p.item6],
+    spells: [p.summoner1Id, p.summoner2Id],
+    recap,
+    win: p.win,
+    kills: p.kills,
+    deaths: p.deaths,
+    assists: p.assists,
+    cs_per_min: Number((totalCs / durationMin).toFixed(1)),
+    damage_dealt: p.totalDamageDealtToChampions,
+    vision_score: p.visionScore,
+    duration_sec: matchData.info.gameDuration,
+    played_at: new Date(matchData.info.gameEndTimestamp).toISOString()
+  };
+}
+
 async function syncAll() {
   const { data: players, error } = await supabase.from('players').select('*');
   if (error) throw error;
@@ -14,7 +63,7 @@ async function syncAll() {
   for (const player of players) {
     console.log(`🔄 Synchro de ${player.riot_name}#${player.riot_tag}...`);
 
-    // 1. Récupérer le rang SoloQ (League-V4)
+    // 1. Rang SoloQ + historique LP
     const rankRes = await fetch(`https://euw1.api.riotgames.com/lol/league/v4/entries/by-puuid/${player.puuid}`, { headers });
     if (rankRes.ok) {
       const entries = await rankRes.json();
@@ -44,40 +93,25 @@ async function syncAll() {
           });
         }
       }
-    } // <-- C'est cette accolade qui manquait
+    }
 
-    // 2. Récupérer les 15 derniers IDs de matchs (Match-V5)
+    // 2. Récupérer les 15 derniers IDs de matchs
     const idsRes = await fetch(`https://europe.api.riotgames.com/lol/match/v5/matches/by-puuid/${player.puuid}/ids?start=0&count=15`, { headers });
     if (!idsRes.ok) continue;
     const matchIds = await idsRes.json();
 
-    // 3. Récupérer les détails de chaque match
+    // 3. Détails + stuff + récap 5v5
     for (const matchId of matchIds) {
       const matchRes = await fetch(`https://europe.api.riotgames.com/lol/match/v5/matches/${matchId}`, { headers });
       if (!matchRes.ok) continue;
       const matchData = await matchRes.json();
 
-      const p = matchData.info.participants.find(part => part.puuid === player.puuid);
-      if (!p) continue;
+      const row = buildMatchRow(matchId, player.puuid, matchData);
+      if (!row) continue;
 
-      const durationMin = matchData.info.gameDuration / 60;
-      const totalCs = p.totalMinionsKilled + p.neutralMinionsKilled;
-
-      const { error: insertErr } = await supabase.from('matches').upsert({
-        match_id: matchId,
-        puuid: player.puuid,
-        queue_id: matchData.info.queueId,
-        champion_name: p.championName,
-        win: p.win,
-        kills: p.kills,
-        deaths: p.deaths,
-        assists: p.assists,
-        cs_per_min: Number((totalCs / durationMin).toFixed(1)),
-        damage_dealt: p.totalDamageDealtToChampions,
-        vision_score: p.visionScore,
-        duration_sec: matchData.info.gameDuration,
-        played_at: new Date(matchData.info.gameEndTimestamp).toISOString()
-      }, { onConflict: 'match_id,puuid' });
+      const { error: insertErr } = await supabase
+        .from('matches')
+        .upsert(row, { onConflict: 'match_id,puuid' });
 
       if (!insertErr) addedMatches++;
     }
@@ -86,7 +120,6 @@ async function syncAll() {
   return { playersCount: players.length, addedMatches };
 }
 
-// Compatible Vercel
 module.exports = async (req, res) => {
   try {
     const result = await syncAll();
@@ -96,7 +129,6 @@ module.exports = async (req, res) => {
   }
 };
 
-// Test direct en terminal : node api/sync.js
 if (require.main === module) {
   syncAll()
     .then(res => console.log('✅ Synchro terminée :', res))
