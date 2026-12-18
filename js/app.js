@@ -36,6 +36,7 @@ let rankHistory = [];
 let currentFilter = "all";
 let currentQueue = "all";
 let selectedPuuid = null;
+let externalPlayer = null;
 let profileQueue = "all";
 let profileMatches = [];
 let profileVisibleCount = 20;
@@ -57,7 +58,7 @@ const TIER_ORDER = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "
 const RANK_ORDER = { IV: 0, III: 1, II: 2, I: 3 };
 
 const getQueueLabel = (id) => QUEUE_LABELS[id] || "Autre";
-const formatDuration = (sec) => `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s`;
+const formatDuration = (sec) => `${Math.floor(sec / 60)}m${String(sec % 60).padStart(2, "0")}s`;
 const formatDate = (iso) => new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 function renderItemsHtml(items = []) {
@@ -148,7 +149,7 @@ async function loadData() {
   renderChallenges();
   loadRound();
   loadHlRound();
-  if (selectedPuuid) openProfile(selectedPuuid);
+  if (selectedPuuid && !externalPlayer) openProfile(selectedPuuid);
 }
 
 // Rendu d'une équipe dans le récap 5v5
@@ -164,7 +165,7 @@ function renderRecapTeam(teamList, durationMin, maxDmg, trackedPuuid, teamLabel)
     <div>
       <div class="recap-team-header ${isWin ? "win" : "loss"}">
         <span>${isWin ? "VICTOIRE" : "DÉFAITE"} · ${teamLabel}</span>
-        <span class="mono">${totalK} / ${totalD} / ${totalA} · ${totalGold}k gold</span>
+        <span class="mono">${totalK} /${totalD} / ${totalA} ·${totalGold}k gold</span>
       </div>
       <table class="recap-table">
         <thead>
@@ -253,11 +254,11 @@ function renderMatchRow(m) {
           <div class="spells-col">${renderSpellsHtml(m.spells)}</div>
           <div>
             <strong class="player-link" onclick="event.stopPropagation(); openProfile('${m.puuid}')">${m.playerName}</strong><span class="queue-tag">${getQueueLabel(m.queue_id)}</span>${roleTag}
-            <div class="muted">${m.champion_name} · ${formatDuration(m.duration_sec)}</div>
+            <div class="muted">${m.champion_name} ·${formatDuration(m.duration_sec)}</div>
           </div>
         </div>
         <div>
-          <div class="kda-main mono">${m.kills} / <span class="kda-deaths">${m.deaths}</span> / ${m.assists}</div>
+          <div class="kda-main mono">${m.kills} / <span class="kda-deaths">${m.deaths}</span> /${m.assists}</div>
           <div class="kda-ratio mono ${kdaClass}">${ratio} KDA</div>
         </div>
         <div class="mono" style="font-size:0.85rem">
@@ -294,7 +295,7 @@ function renderSpotlights() {
       <div>
         <div class="spotlight-tag" style="color:var(--gold)">🏆 MVP de la semaine</div>
         <div><strong class="player-link" onclick="openProfile('${mvp.puuid}')">${mvp.playerName}</strong> <span class="muted">sur ${mvp.champion_name}</span></div>
-        <div class="mono" style="font-size:0.85rem">${mvp.kills}/${mvp.deaths}/${mvp.assists} · ${mvp.cs_per_min} CS/m</div>
+        <div class="mono" style="font-size:0.85rem">${mvp.kills}/${mvp.deaths}/${mvp.assists} ·${mvp.cs_per_min} CS/m</div>
       </div>
     </div>
     <div class="mono muted" style="font-size:0.8rem">${mvp.damage_dealt.toLocaleString()} dmg</div>
@@ -306,7 +307,7 @@ function renderSpotlights() {
       <div>
         <div class="spotlight-tag" style="color:var(--loss)">💀 Hall of Shame</div>
         <div><strong class="player-link" onclick="openProfile('${shame.puuid}')">${shame.playerName}</strong> <span class="muted">sur ${shame.champion_name}</span></div>
-        <div class="mono" style="font-size:0.85rem">${shame.kills}/${shame.deaths}/${shame.assists} · ${shame.damage_dealt.toLocaleString()} dmg</div>
+        <div class="mono" style="font-size:0.85rem">${shame.kills}/${shame.deaths}/${shame.assists} ·${shame.damage_dealt.toLocaleString()} dmg</div>
       </div>
     </div>
     <div class="mono muted" style="font-size:0.8rem">${formatDuration(shame.duration_sec)}</div>
@@ -329,12 +330,12 @@ function renderLeaderboard(filterText = "") {
       <tr>
         <td class="rank-num mono ${i === 0 ? "rank-1" : ""}">#${i + 1}</td>
         <td><strong class="player-link" onclick="openProfile('${p.puuid}')">${p.riot_name}</strong> <span class="muted">#${p.riot_tag}</span></td>
-        <td><span class="tier-badge">${p.tier} ${p.rank} <span class="mono muted">${p.lp} LP</span></span></td>
+        <td><span class="tier-badge">${p.tier}${p.rank} <span class="mono muted">${p.lp} LP</span></span></td>
         <td>
           <div class="wr-wrapper">
             <div class="wr-bar"><div class="wr-fill" style="width:${wr}%"></div></div>
             <span class="wr-text mono" style="color:${wr >= 50 ? "var(--win)" : "var(--loss)"}">${wr}%</span>
-            <span class="muted mono">${wins}W ${losses}L</span>
+            <span class="muted mono">${wins}W${losses}L</span>
           </div>
         </td>
         <td>
@@ -368,6 +369,7 @@ function renderMatches(filterText = "") {
 
 // === VUE PROFIL JOUEUR ===
 window.openProfile = async (puuid) => {
+  externalPlayer = null;
   selectedPuuid = puuid;
   profileQueue = "all";
   profileVisibleCount = 20;
@@ -397,21 +399,25 @@ window.openProfile = async (puuid) => {
 };
 
 function renderProfile() {
-  const player = players.find(p => p.puuid === selectedPuuid);
+  const player = externalPlayer || players.find(p => p.puuid === selectedPuuid);
   if (!player) return;
 
   const allPlayerMatches = profileMatches;
   const qMatches = filterByQueue(allPlayerMatches, profileQueue);
 
+  const subInfo = player.isExternal
+    ? `Recherche Riot en direct · ${allPlayerMatches.length} dernières games`
+    : `${allPlayerMatches.length} games enregistrées · ${player.points} pts défis`;
+
   // Header
   document.getElementById("profile-header").innerHTML = `
     <div>
       <div class="profile-title">${player.riot_name} <span class="muted">#${player.riot_tag}</span></div>
-      <div class="muted">${allPlayerMatches.length} games enregistrées · ${player.points} pts défis</div>
+      <div class="muted">${subInfo}</div>
     </div>
     <div>
       <div class="muted" style="font-size:0.75rem;text-align:right">RANG SOLOQ</div>
-      <div class="tier-badge" style="font-size:1rem;margin-top:0.2rem">${player.tier} ${player.rank} <span class="mono" style="color:var(--gold)">${player.lp} LP</span></div>
+      <div class="tier-badge" style="font-size:1rem;margin-top:0.2rem">${player.tier}${player.rank} <span class="mono" style="color:var(--gold)">${player.lp} LP</span></div>
     </div>
   `;
 
@@ -437,7 +443,7 @@ function renderProfile() {
     <div class="stat-card">
       <div class="stat-label">KDA Moyen</div>
       <div class="stat-value mono" style="color:var(--gold)">${kdaRatio}</div>
-      <div class="stat-sub mono">${avgK} / ${avgD} / ${avgA}</div>
+      <div class="stat-sub mono">${avgK} / ${avgD} /${avgA}</div>
     </div>
     <div class="stat-card">
       <div class="stat-label">Farm moyen</div>
@@ -521,37 +527,7 @@ function renderLpChart(player) {
     ? snaps
     : [{ tier: player.tier, rank: player.rank, lp: player.lp, recorded_at: player.updated_at || new Date().toISOString() }];
 
-  hint.textContent = points.length < 2 ? "Lance une synchro après tes SoloQ pour tracer la courbe" : `${points.length} relevés`;
-
-  const labels = points.map(p => new Date(p.recorded_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }));
-  const values = points.map(p => rankToScore(p.tier, p.rank, p.lp));
-
-  lpChartInstance = new Chart(ctx, {
-    type: "line",
-    data: {
-      labels,
-      datasets: [{
-        label: "SoloQ",
-        data: values,
-        borderColor: "#f5c451",
-        backgroundColor: "rgba(245, 196, 81, 0.12)",
-        borderWidth: 2.5,
-        pointBackgroundColor: "#f5c451",
-        pointRadius: 4,
-        tension: 0.3,
-        fill: true
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          callbacks: {
-            label: (context) => {
-              const snap = points[context.dataIndex];
-              return `${snap.tier} ${snap.rank} · ${snap.lp} LP`;
+  hint.textContent = points.length < 2 ? "Lance une synchro après tes SoloQ pour tracer la courbe" : `${points.length} relevés`;  const labels = points.map(p => new Date(p.recorded_at).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })); const values = points.map(p => rankToScore(p.tier, p.rank, p.lp));  lpChartInstance = new Chart(ctx, { type: "line", data: { labels, datasets: [{ label: "SoloQ", data: values, borderColor: "#f5c451", backgroundColor: "rgba(245, 196, 81, 0.12)", borderWidth: 2.5, pointBackgroundColor: "#f5c451", pointRadius: 4, tension: 0.3, fill: true }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (context) => { const snap = points[context.dataIndex]; return `${snap.tier} ${snap.rank} ·${snap.lp} LP`;
             }
           }
         }
@@ -611,6 +587,70 @@ document.getElementById("player-search").addEventListener("input", (e) => {
   const val = e.target.value.toLowerCase();
   renderLeaderboard(val);
   renderMatches(val);
+});
+
+async function searchExternalPlayer(name, tag) {
+  externalPlayer = null;
+  selectedPuuid = null;
+  profileQueue = "all";
+  profileVisibleCount = 20;
+
+  document.querySelectorAll(".p-queue-btn").forEach(b => b.classList.toggle("active", b.dataset.queue === "all"));
+  document.querySelectorAll(".tab-btn, .tab-content").forEach(el => el.classList.remove("active"));
+  document.getElementById("profile").classList.add("active");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+
+  document.getElementById("profile-header").innerHTML = `
+    <div>
+      <div class="profile-title">Recherche de ${name} <span class="muted">#${tag}</span>...</div>
+      <div class="muted">Récupération du rang et des 10 dernières games sur Riot...</div>
+    </div>
+  `;
+  document.getElementById("profile-stats").innerHTML = "";
+  document.getElementById("profile-champs").innerHTML = "";
+  document.getElementById("profile-match-feed").innerHTML = `<div class="card muted">Chargement en cours...</div>`;
+
+  try {
+    const res = await fetch(`/api/search?name=${encodeURIComponent(name)}&tag=${encodeURIComponent(tag)}`);
+    const data = await res.json();
+
+    if (!res.ok) {
+      document.getElementById("profile-header").innerHTML = `<div class="muted" style="color:var(--loss)">❌ ${data.error || "Erreur lors de la recherche."}</div>`;
+      document.getElementById("profile-match-feed").innerHTML = "";
+      return;
+    }
+
+    externalPlayer = data.player;
+    selectedPuuid = data.player.puuid;
+    profileMatches = data.matches || [];
+    renderProfile();
+  } catch (err) {
+    document.getElementById("profile-header").innerHTML = `
+      <div class="muted" style="color:var(--loss)">
+        ❌ Impossible de joindre <code>/api/search</code>. Lance <code>node server.js</code> dans le terminal et ouvre <code>http://localhost:3000</code>.
+      </div>
+    `;
+    document.getElementById("profile-match-feed").innerHTML = "";
+  }
+}
+
+document.getElementById("player-search").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const raw = e.target.value.trim();
+  if (!raw.includes("#")) return;
+
+  const [name, tag] = raw.split("#");
+  if (!name || !tag) return;
+
+  // Si le joueur est déjà dans le groupe, on ouvre directement sa fiche complète Supabase
+  const existing = players.find(
+    p => p.riot_name.toLowerCase() === name.trim().toLowerCase() && p.riot_tag.toLowerCase() === tag.trim().toLowerCase()
+  );
+  if (existing) {
+    openProfile(existing.puuid);
+  } else {
+    searchExternalPlayer(name.trim(), tag.trim());
+  }
 });
 
 // === DÉFIS PAR MODE (SoloQ / ARAM / Arena) ===
@@ -686,7 +726,7 @@ function loadRound() {
       <img class="champ-img-lg" src="${champImg(game.champion_name)}">
       <div>
         <div style="font-weight:700">${game.champion_name} <span class="queue-tag">${getQueueLabel(game.queue_id)}</span> <span class="muted">(${game.win ? "Victoire" : "Défaite"} · ${formatDuration(game.duration_sec)})</span></div>
-        <div class="mono" style="margin-top:0.2rem">${game.kills} / <span class="kda-deaths">${game.deaths}</span> / ${game.assists} · ${extraStats}</div>
+        <div class="mono" style="margin-top:0.2rem">${game.kills} / <span class="kda-deaths">${game.deaths}</span> / ${game.assists} ·${extraStats}</div>
       </div>
     </div>
     ${minigameQueue === 1700 ? "" : `<div class="mono muted">👁️ ${game.vision_score} vision</div>`}
@@ -705,10 +745,7 @@ window.checkAnswer = (chosen, answer) => {
     fb.style.color = "var(--teal)";
   } else {
     streak = 0;
-    fb.textContent = `❌ Raté ! C'était ${answer}.`;
-    fb.style.color = "var(--loss)";
-  }
-  document.getElementById("streak-badge").textContent = `Série : ${streak} 🔥`;
+    fb.textContent = `❌ Raté ! C'était ${answer}.`; fb.style.color = "var(--loss)"; } document.getElementById("streak-badge").textContent = `Série : ${streak} 🔥`;
 };
 
 document.getElementById("next-round-btn").addEventListener("click", () => {
@@ -734,8 +771,7 @@ let hlMetric = HL_METRICS[0];
 let hlAnswered = false;
 
 function updateHlBadges() {
-  document.getElementById("hl-streak").textContent = `Série : ${hlStreak} 🔥`;
-  document.getElementById("hl-best").textContent = `Record : ${hlBest} 🏆`;
+  document.getElementById("hl-streak").textContent = `Série : ${hlStreak} 🔥`; document.getElementById("hl-best").textContent = `Record : ${hlBest} 🏆`;
 }
 
 function pickRandomMatch(excludeMatchId = null) {
@@ -751,7 +787,7 @@ function renderHlCardHeader(m) {
       <div>
         <div><strong>${m.playerName}</strong><span class="queue-tag">${getQueueLabel(m.queue_id)}</span></div>
         <div class="muted">${m.champion_name} · <span style="color:${resColor};font-weight:700">${m.win ? "Victoire" : "Défaite"}</span></div>
-        <div class="muted" style="font-size:0.75rem">${formatDuration(m.duration_sec)} · ${formatDate(m.played_at)}</div>
+        <div class="muted" style="font-size:0.75rem">${formatDuration(m.duration_sec)} ·${formatDate(m.played_at)}</div>
       </div>
     </div>
   `;
@@ -840,7 +876,7 @@ window.answerHl = (guess) => {
   } else {
     hlStreak = 0;
     rightCard.classList.add("hl-wrong");
-    fb.textContent = `❌ Raté ! C'était ${hlMetric.format(valRight)} ${hlMetric.unit}.`;
+    fb.textContent = `❌ Raté ! C'était ${hlMetric.format(valRight)}${hlMetric.unit}.`;
     fb.style.color = "var(--loss)";
   }
 
